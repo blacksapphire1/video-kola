@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Видео в колата</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: #f2f2f2; font: 18px/1.35 -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  form { display: flex; gap: 8px; padding: 8px; }
+  input { flex: 1; min-width: 0; height: 52px; padding: 0 14px; font-size: 18px; color: #fff; background: #1b1d21; border: 1px solid #444a53; border-radius: 10px; }
+  button { height: 52px; padding: 0 18px; font-size: 18px; font-weight: 600; color: #fff; background: #2b3038; border: 0; border-radius: 10px; }
+  #go { background: #1f6feb; }
+  :focus-visible { outline: 3px solid #7ab4ff; outline-offset: 1px; }
+  #msg { margin: 0; padding: 0 12px; color: #ffb4a8; }
+  #msg:empty { display: none; }
+  #player { flex: 1; min-height: 0; display: none; }
+  #player iframe { width: 100%; height: 100%; border: 0; display: block; }
+  #list { list-style: none; margin: 0; padding: 4px 8px 16px; overflow: auto; }
+  #list li { display: flex; gap: 8px; margin-bottom: 8px; }
+  #list .open { flex: 1; min-width: 0; height: 72px; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 0; text-align: left; font-weight: 400; overflow: hidden; }
+  #list img { height: 72px; width: 128px; object-fit: cover; flex: none; }
+  #list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #list .del { height: 72px; }
+  body.playing form, body.playing #list { display: none; }
+  body.playing #player { display: block; }
+  #back { display: none; position: fixed; top: 8px; left: 8px; opacity: .55; }
+  body.playing #back { display: block; }
+</style>
+</head>
+<body>
+<form id="f">
+  <input id="u" type="text" inputmode="url" autocomplete="off" placeholder="Поставете линк от YouTube" aria-label="Линк от YouTube">
+  <button id="go">Пусни</button>
+</form>
+<p id="msg" role="alert"></p>
+<div id="player"></div>
+<button id="back" type="button">← Назад</button>
+<ul id="list"></ul>
+<script>
+const $ = id => document.getElementById(id), KEY = 'video-kola';
+let seen = [];
+try { seen = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch (e) {} };
+
+// any YouTube link (watch, youtu.be, shorts, live, embed, playlist) or a bare id -> { v, list, t }
+function parse(text) {
+  text = text.trim();
+  if (/^[\w-]{11}$/.test(text)) return { v: text };
+  const found = text.match(/(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be)\/\S+/i);
+  if (!found) return null;
+  let url;
+  try { url = new URL(found[1] ? found[0] : 'https://' + found[0]); } catch (e) { return null; }
+  const path = url.pathname.split('/').filter(Boolean), q = url.searchParams;
+  const v = /youtu\.be$/i.test(url.hostname) ? path[0] : ['shorts', 'live', 'embed', 'v'].includes(path[0]) ? path[1] : q.get('v');
+  const list = q.get('list'), m = (q.get('t') || q.get('start') || '').match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  const r = { t: m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0 };
+  if (/^[\w-]{11}$/.test(v || '')) r.v = v;
+  if (/^[\w-]{12,}$/.test(list || '')) r.list = list;
+  return r.v || r.list ? r : null;
+}
+function play(x) {
+  const p = new URLSearchParams({ autoplay: 1, playsinline: 1, rel: 0 });
+  if (x.list) p.set('list', x.list);
+  if (x.t) p.set('start', x.t);
+  const f = document.createElement('iframe');
+  f.src = 'https://www.youtube-nocookie.com/embed/' + (x.v || 'videoseries') + '?' + p;
+  f.title = 'YouTube';
+  f.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+  f.allowFullscreen = true;
+  $('player').replaceChildren(f);
+  document.body.classList.add('playing');
+  const key = x.v || x.list, old = seen.find(s => s.key === key);
+  seen = [{ key, v: x.v, list: x.list, name: old ? old.name : '' }, ...seen.filter(s => s.key !== key)].slice(0, 20);
+  save();
+  if (x.v && !(old && old.name))
+    fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + x.v))
+      .then(r => r.json()).then(d => { const s = seen.find(s => s.key === key); if (s) s.name = d.title, save(), draw(); }).catch(() => {});
+  draw();
+}
+function stop() { $('player').replaceChildren(); document.body.classList.remove('playing'); }
+function draw() {
+  $('list').replaceChildren(...seen.map(s => {
+    const li = document.createElement('li'), a = document.createElement('button'), d = document.createElement('button'), t = document.createElement('span');
+    a.className = 'open'; a.onclick = () => play(s);
+    if (s.v) { const i = new Image(); i.src = 'https://i.ytimg.com/vi/' + s.v + '/mqdefault.jpg'; i.alt = ''; a.append(i); }
+    t.textContent = s.name || (s.v ? 'Видео ' + s.v : 'Плейлист'); a.append(t);
+    d.className = 'del'; d.textContent = '✕'; d.setAttribute('aria-label', 'Махни от списъка');
+    d.onclick = () => { seen = seen.filter(x => x !== s); save(); draw(); };
+    li.append(a, d); return li;
+  }));
+}
+$('f').onsubmit = e => {
+  e.preventDefault();
+  const x = parse($('u').value);
+  $('msg').textContent = x ? '' : 'Това не е линк към видео в YouTube.';
+  if (x) $('u').value = '', play(x);
+};
+$('back').onclick = stop;
+draw();
+const start = new URLSearchParams(location.search).get('u');   // index.html?u=<link>: from an iPhone shortcut
+if (start) { const x = parse(start); if (x) play(x); else $('msg').textContent = 'Това не е линк към видео в YouTube.'; }
+</script>
+</body>
+</html>
