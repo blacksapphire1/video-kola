@@ -28,6 +28,11 @@
   body.playing #player { display: block; }
   #back { display: none; position: fixed; top: 8px; left: 8px; opacity: .55; }
   body.playing #back { display: block; }
+  /* phone held upright: DashTV's floating tab bar covers the bottom ~80px of the page */
+  @media (orientation: portrait) and (max-width: 600px) {
+    body.playing #player { margin-bottom: 104px; }
+    #list { padding-bottom: 112px; }
+  }
 </style>
 </head>
 <body>
@@ -63,7 +68,7 @@ function parse(text) {
 }
 function play(x) {
   const p = new URLSearchParams({ autoplay: 1, playsinline: 1, rel: 0 });
-  if (x.list) p.set('list', x.list);
+  p.set('list', x.list || 'RD' + x.v);   // no playlist in the link: YouTube's own Mix for this clip, so the next song starts by itself
   if (x.t) p.set('start', x.t);
   const f = document.createElement('iframe');
   f.src = 'https://www.youtube-nocookie.com/embed/' + (x.v || 'videoseries') + '?' + p;
