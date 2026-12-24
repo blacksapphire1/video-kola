@@ -26,11 +26,16 @@
   #list .del { height: 72px; }
   body.playing form, body.playing #list { display: none; }
   body.playing #player { display: block; }
-  #back { display: none; position: fixed; top: 8px; left: 8px; opacity: .55; }
-  body.playing #back { display: block; }
+  #bar { display: none; gap: 8px; padding: 8px; }
+  body.playing #bar { display: flex; }
+  #bar button { height: 64px; display: flex; align-items: center; justify-content: center; gap: 10px; white-space: nowrap; }
+  #bar .skip { flex: 1; min-width: 0; padding: 0 8px; }
+  #bar button:active { background: #1f6feb; }
+  #bar svg { width: 24px; height: 24px; fill: currentColor; flex: none; }
   /* phone held upright: DashTV's floating tab bar covers the bottom ~80px of the page */
   @media (orientation: portrait) and (max-width: 600px) {
-    body.playing #player { margin-bottom: 104px; }
+    body.playing #bar { margin-bottom: 104px; }
+    #back span { display: none; }
     #list { padding-bottom: 112px; }
   }
 </style>
@@ -42,7 +47,11 @@
 </form>
 <p id="msg" role="alert"></p>
 <div id="player"></div>
-<button id="back" type="button">← Назад</button>
+<div id="bar">
+  <button id="back" type="button" aria-label="Назад към списъка">←<span>Списък</span></button>
+  <button id="prev" class="skip" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg>Предишна</button>
+  <button id="next" class="skip" type="button">Следваща<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg></button>
+</div>
 <ul id="list"></ul>
 <script>
 const $ = id => document.getElementById(id), KEY = 'video-kola';
@@ -67,7 +76,7 @@ function parse(text) {
   return r.v || r.list ? r : null;
 }
 function play(x) {
-  const p = new URLSearchParams({ autoplay: 1, playsinline: 1, rel: 0 });
+  const p = new URLSearchParams({ autoplay: 1, playsinline: 1, rel: 0, enablejsapi: 1, origin: location.origin });
   p.set('list', x.list || 'RD' + x.v);   // no playlist in the link: YouTube's own Mix for this clip, so the next song starts by itself
   if (x.t) p.set('start', x.t);
   const f = document.createElement('iframe');
@@ -104,6 +113,10 @@ $('f').onsubmit = e => {
   if (x) $('u').value = '', play(x);
 };
 $('back').onclick = stop;
+// YouTube's own player commands: next / previous song of the playlist or Mix
+const skip = func => { const f = $('player').firstChild; if (f) f.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: [] }), 'https://www.youtube-nocookie.com'); };
+$('next').onclick = () => skip('nextVideo');
+$('prev').onclick = () => skip('previousVideo');
 draw();
 const start = new URLSearchParams(location.search).get('u');   // index.html?u=<link>: from an iPhone shortcut
 if (start) { const x = parse(start); if (x) play(x); else $('msg').textContent = 'Това не е линк към видео в YouTube.'; }
