@@ -117,6 +117,30 @@ $('back').onclick = stop;
 const skip = func => { const f = $('player').firstChild; if (f) f.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: [] }), 'https://www.youtube-nocookie.com'); };
 $('next').onclick = () => skip('nextVideo');
 $('prev').onclick = () => skip('previousVideo');
+// While the clip plays in the car, DashTV shows only its own -10 s / +10 s buttons on the phone.
+// The player reports its time several times a second: a jump of about 10 s is one of them, so change the song instead.
+// Any other jump (the slider) is left alone.
+const YT = 'https://www.youtube-nocookie.com';
+let vid = '', last = null, quiet = 0;
+setInterval(() => { const f = $('player').firstChild; if (f) f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), YT); else last = null; }, 2000);
+function change(func) { quiet = Date.now() + 4000; last = null; skip(func); }
+addEventListener('message', e => {
+  const f = $('player').firstChild;
+  if (e.origin !== YT || !f || e.source !== f.contentWindow) return;
+  let i; try { i = JSON.parse(e.data).info; } catch (x) { return; }
+  if (!i) return;
+  const now = Date.now(), id = i.videoData && i.videoData.video_id;
+  if (id && id !== vid) { vid = id; last = null; quiet = Math.max(quiet, now + 2000); }
+  if (typeof i.currentTime !== 'number') return;
+  const t = i.currentTime, was = last; last = { t, now };
+  if (!was || now < quiet || now - was.now > 1500) return;
+  const jump = t - was.t, dt = (now - was.now) / 1000;
+  if (jump > 9 && jump < 11 + dt) change('nextVideo');
+  else if (jump < -8 && jump > -11) change('previousVideo');
+  else if (was.t > 1.5 && was.t < 10 && t < .5) {   // -10 s in the first seconds stops at 0; a new song also starts at 0, so look again
+    const same = vid; setTimeout(() => { if (vid === same && Date.now() >= quiet) change('previousVideo'); }, 700);
+  }
+});
 draw();
 const start = new URLSearchParams(location.search).get('u');   // index.html?u=<link>: from an iPhone shortcut
 if (start) { const x = parse(start); if (x) play(x); else $('msg').textContent = 'Това не е линк към видео в YouTube.'; }
